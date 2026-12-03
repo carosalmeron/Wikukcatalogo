@@ -1955,12 +1955,15 @@ var WK_CONS={}, WK_CONS_M={}, WK_CONS_AB={};
 function wkConsumoHtml(code){ var c=String(code||'').replace(/"/g,'&quot;');
   return '<div id="wkCons" data-code="'+c+'" style="margin:8px 16px 4px;border:1px solid #E6E0D8;border-radius:12px;overflow:hidden">'
     +'<button type="button" onclick="wkConsumoVer(this.parentNode.dataset.code)" style="width:100%;padding:11px 13px;border:0;background:#F7F4EF;color:#2A2420;font:800 .85rem Inter,Arial,sans-serif;text-align:left;cursor:pointer">📈 Lo que consumen mis clientes ▸</button><div id="wkConsBox"></div></div>'; }
-function wkPase(){ return new Promise(function(ok){ var hecho=false; var f=function(ev){ if(ev&&ev.data&&ev.data.type==='WK_PASE_OK'){ hecho=true; window.removeEventListener('message',f); ok(String(ev.data.pase||'')); } };
-  window.addEventListener('message',f); try{ window.top.postMessage({type:'WK_PASE'},'https://crmwikuk.vercel.app'); }catch(e){} setTimeout(function(){ if(!hecho){ window.removeEventListener('message',f); ok(''); } },1500); }); }
+// (03/12/2026) El pase lo da el portal (la ventana de arriba): se pide a cualquier ventana superior y solo se acepta la respuesta del portal
+function wkPase(){ return new Promise(function(ok){ var hecho=false, ya=function(t){ if(hecho) return; hecho=true; window.removeEventListener('message',f); ok(t); };
+  var f=function(ev){ if(ev&&ev.data&&ev.data.type==='WK_PASE_OK'&&/^https:\/\/crmwikuk\.vercel\.app$/.test(ev.origin||'')) ya(String(ev.data.pase||'')); };
+  window.addEventListener('message',f); var w=window; try{ for(var i=0;i<4&&w.parent&&w.parent!==w;i++){ w=w.parent; w.postMessage({type:'WK_PASE'},'*'); } }catch(e){}
+  setTimeout(function(){ ya(''); },3500); }); }
 async function wkConsumoVer(code){ var box=document.getElementById('wkConsBox'); if(!box) return; code=String(code||'').toUpperCase();
   if(box.dataset.abierto==='1'&&!WK_CONS_M._cambio){ box.innerHTML=''; box.dataset.abierto=''; return; } WK_CONS_M._cambio=false; box.dataset.abierto='1';
   var m=WK_CONS_M[code]||6, k=code+'|'+m; box.innerHTML='<div style="padding:10px 13px;font-size:.8rem;color:#8A8078">Leyendo las ventas de SAP…</div>';
-  try{ if(!WK_CONS[k]){ var pase=await wkPase(); if(!pase) throw new Error('abre el catálogo desde el portal para ver tus clientes');
+  try{ if(!WK_CONS[k]){ var pase=await wkPase(); if(!pase) throw new Error((window.self!==window.top)?'el portal no ha dado tu usuario: recarga el portal (Ctrl + F5) y vuelve a abrir el catálogo':'abre el catálogo desde el portal para ver tus clientes');
       var r=await fetch('https://crmwikuk.vercel.app/api/sap-cs?p360_consumo='+encodeURIComponent(code)+'&meses='+m,{headers:{'x-crm-key':pase}}), j=await r.json(); if(!j||j.ok===false) throw new Error((j&&j.error)||('error '+r.status)); WK_CONS[k]=j; }
     wkConsumoPinta(code); }catch(e){ box.innerHTML='<div style="padding:10px 13px;font-size:.8rem;color:#B91C1C">No se ha podido leer: '+String(e.message||e).replace(/</g,'&lt;')+'</div>'; } }
 function wkConsumoPinta(code){ var box=document.getElementById('wkConsBox'), m=WK_CONS_M[code]||6, j=WK_CONS[code+'|'+m]; if(!box||!j) return;
