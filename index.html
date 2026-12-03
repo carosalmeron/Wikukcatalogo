@@ -1946,8 +1946,39 @@ function _ppStockHtml(code){
     +wkAbiertasHtml(code)
     +_ppPrepsHtml(code)
     +'<div style="font-size:.66rem;color:#A39A8F;margin-top:8px;line-height:1.5">Disp. = Stock − Comprometido · Entr. = entradas previstas (🚚 fecha según el pedido de compra en SAP)</div>'
-    +'</div></div>';
+    +'</div></div>'+wkConsumoHtml(code);
 }
+// (03/12/2026, CEO: «¿puedo tener una zona donde veo las ventas de ese artículo en mis clientes, lo que consumen por mes? cada comercial solo vería
+//  los suyos» · «si pulsa en el cliente que te salga el detalle de los envases») Lo pide al CRM (sap-cs ?p360_consumo) con el pase del portal, que
+//  el portal da por mensaje al catálogo: el servidor deja ver a cada comercial solo sus clientes (el jefe su equipo, el CEO todos).
+var WK_CONS={}, WK_CONS_M={}, WK_CONS_AB={};
+function wkConsumoHtml(code){ var c=String(code||'').replace(/"/g,'&quot;');
+  return '<div id="wkCons" data-code="'+c+'" style="margin:8px 16px 4px;border:1px solid #E6E0D8;border-radius:12px;overflow:hidden">'
+    +'<button type="button" onclick="wkConsumoVer(this.parentNode.dataset.code)" style="width:100%;padding:11px 13px;border:0;background:#F7F4EF;color:#2A2420;font:800 .85rem Inter,Arial,sans-serif;text-align:left;cursor:pointer">📈 Lo que consumen mis clientes ▸</button><div id="wkConsBox"></div></div>'; }
+function wkPase(){ return new Promise(function(ok){ var hecho=false; var f=function(ev){ if(ev&&ev.data&&ev.data.type==='WK_PASE_OK'){ hecho=true; window.removeEventListener('message',f); ok(String(ev.data.pase||'')); } };
+  window.addEventListener('message',f); try{ window.top.postMessage({type:'WK_PASE'},'https://crmwikuk.vercel.app'); }catch(e){} setTimeout(function(){ if(!hecho){ window.removeEventListener('message',f); ok(''); } },1500); }); }
+async function wkConsumoVer(code){ var box=document.getElementById('wkConsBox'); if(!box) return; code=String(code||'').toUpperCase();
+  if(box.dataset.abierto==='1'&&!WK_CONS_M._cambio){ box.innerHTML=''; box.dataset.abierto=''; return; } WK_CONS_M._cambio=false; box.dataset.abierto='1';
+  var m=WK_CONS_M[code]||6, k=code+'|'+m; box.innerHTML='<div style="padding:10px 13px;font-size:.8rem;color:#8A8078">Leyendo las ventas de SAP…</div>';
+  try{ if(!WK_CONS[k]){ var pase=await wkPase(); if(!pase) throw new Error('abre el catálogo desde el portal para ver tus clientes');
+      var r=await fetch('https://crmwikuk.vercel.app/api/sap-cs?p360_consumo='+encodeURIComponent(code)+'&meses='+m,{headers:{'x-crm-key':pase}}), j=await r.json(); if(!j||j.ok===false) throw new Error((j&&j.error)||('error '+r.status)); WK_CONS[k]=j; }
+    wkConsumoPinta(code); }catch(e){ box.innerHTML='<div style="padding:10px 13px;font-size:.8rem;color:#B91C1C">No se ha podido leer: '+String(e.message||e).replace(/</g,'&lt;')+'</div>'; } }
+function wkConsumoPinta(code){ var box=document.getElementById('wkConsBox'), m=WK_CONS_M[code]||6, j=WK_CONS[code+'|'+m]; if(!box||!j) return;
+  var E=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); };
+  var N=function(v){ v=Math.round((Number(v)||0)*100)/100; return v?v.toLocaleString('es-ES'):'<span style="color:#C7C1B8">·</span>'; };
+  var MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'], M=j.meses||[], L=j.clientes||[];
+  var th='<th style="text-align:left;padding:5px 4px">Cliente</th>'+M.map(function(x){ return '<th style="text-align:right;padding:5px 3px">'+MES[Number(x.slice(5,7))-1]+'</th>'; }).join('')+'<th style="text-align:right;padding:5px 4px">Media/mes</th>';
+  var tot={}; L.forEach(function(c){ M.forEach(function(x){ tot[x]=(tot[x]||0)+((c.m||{})[x]||0); }); });
+  var filas=L.map(function(c,i){ var ab=WK_CONS_AB[code+'|'+c.c];
+    return '<tr onclick="WK_CONS_AB[\''+E(code)+'|'+E(c.c)+'\']=!WK_CONS_AB[\''+E(code)+'|'+E(c.c)+'\'];wkConsumoPinta(\''+E(code)+'\')" style="cursor:pointer;border-top:1px solid #F0EBE4"><td style="padding:6px 4px"><b>'+(ab?'▾ ':'▸ ')+E(c.n||c.c)+'</b><div style="font-size:.66rem;color:#8A8078">'+E(c.c)+(j.todos&&c.com?' · '+E(c.com):'')+'</div></td>'
+      +M.map(function(x){ return '<td style="text-align:right;padding:6px 3px">'+N((c.m||{})[x])+'</td>'; }).join('')+'<td style="text-align:right;padding:6px 4px;font-weight:800">'+N(c.media)+'</td></tr>'
+      +(ab?Object.keys(c.env||{}).sort().map(function(a){ var em=c.env[a]||{}, s=M.reduce(function(t,x){ return t+(em[x]||0); },0);
+        return '<tr style="background:#FAF8F5;font-size:.74rem"><td style="padding:4px 4px 4px 18px;color:#4A443E">'+E(a)+'</td>'+M.map(function(x){ return '<td style="text-align:right;padding:4px 3px">'+N(em[x])+'</td>'; }).join('')+'<td style="text-align:right;padding:4px">'+N(s/M.length)+'</td></tr>'; }).join(''):''); }).join('');
+  box.innerHTML='<div style="padding:6px 10px 11px"><div style="display:flex;gap:6px;margin:4px 0 6px">'+[6,12].map(function(n){ return '<button type="button" onclick="WK_CONS_M[\''+E(code)+'\']='+n+';WK_CONS_M._cambio=true;wkConsumoVer(\''+E(code)+'\')" style="flex:1;padding:6px;border-radius:99px;border:1px solid '+(m===n?'#2A2420':'#ddd')+';background:'+(m===n?'#2A2420':'#fff')+';color:'+(m===n?'#fff':'#2A2420')+';font:700 .74rem Inter,Arial,sans-serif;cursor:pointer">'+n+' meses</button>'; }).join('')+'</div>'
+    +'<div style="font-size:.66rem;color:#8A8078;margin-bottom:4px">Unidades al mes · cuenta '+E((j.envases||[]).join(', ')||code)+' · '+(j.todos?'todos los clientes':'solo tus clientes')+'. Toca un cliente para ver sus envases.</div>'
+    +(L.length?'<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:.78rem"><thead><tr style="font-size:.62rem;color:#8A8078;text-transform:uppercase;border-bottom:2px solid #2A2420">'+th+'</tr></thead><tbody>'+filas
+      +'<tr style="border-top:2px solid #2A2420;font-weight:800"><td style="padding:6px 4px">Total · '+L.length+' cliente'+(L.length>1?'s':'')+'</td>'+M.map(function(x){ return '<td style="text-align:right;padding:6px 3px">'+N(tot[x])+'</td>'; }).join('')+'<td style="text-align:right;padding:6px 4px">'+N(M.reduce(function(t,x){ return t+(tot[x]||0); },0)/M.length)+'</td></tr></tbody></table></div>'
+      :'<div style="padding:8px 0;font-size:.8rem;color:#8A8078">'+(j.todos?'Nadie':'Ninguno de tus clientes')+' ha comprado este artículo en estos meses.</div>')+'</div>'; }
 // (27/11/2026, CEO) Se fabrica en la orden del mes: qué queda libre y desde cuándo llegaría (lo publica la planta en stock_sap/abiertas)
 function wkAbiertasHtml(code){ var A=WK_STOCK.ab||{}, c=String(code||'').toUpperCase(); var k=Object.keys(A).filter(function(x){ return x!=='_f'&&(c===x||c.indexOf(x+'.')===0||x.indexOf(c+'.')===0); }).sort(function(a,b){return b.length-a.length;})[0]; if(!k) return '';
   var L=(A[k]||[]).filter(function(o){return o.libre>0;}); if(!L.length) return '';
